@@ -127,7 +127,9 @@ public sealed class ProtectionCoordinatorWorker : BackgroundService, IProtection
             return InactiveInterval;
         }
 
-        if (snapshot.Phase != ProtectionPhase.ReleasePending
+        // An interrupted activation cannot release automatically, even after its deadline.
+        if (snapshot.RecoveryRequired
+            || snapshot.Phase != ProtectionPhase.ReleasePending
             || snapshot.ReleaseDueAt is null)
         {
             return ActiveInterval;
