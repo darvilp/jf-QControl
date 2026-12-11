@@ -310,6 +310,11 @@ If playback is present after restart, QControl may continue enforcing configured
 protection, but automatic release remains blocked until the interruption is
 resolved by an administrator.
 
+While the current process owns an activation, the dashboard disables all
+manual recovery commands. This includes release grace and automatic restoration.
+The server rechecks ownership under the same lock as the worker and returns
+HTTP 409 for a conflicting command without changing qBittorrent or the journal.
+
 The status page offers:
 
 - **Resume marked torrents** — start non-excluded torrents carrying the Marker
