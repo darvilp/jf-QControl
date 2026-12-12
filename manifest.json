@@ -8,6 +8,14 @@
         "category": "General",
         "versions": [
             {
+                "version": "0.2.0.1",
+                "changelog": "Prevents continuous polling after a restart during release grace. Blocks manual recovery while QControl is protecting playback, waiting for release, or restoring qBittorrent settings.\n",
+                "targetAbi": "12.0.0.0",
+                "sourceUrl": "https://github.com/darvilp/jf-QControl/releases/download/v0.2.0.1/Jellyfin.Plugin.QControl_0.2.0.1.zip",
+                "checksum": "2f748a8d29b3e8fcded8d095dfee150e",
+                "timestamp": "2026-12-12T05:01:09Z"
+            },
+            {
                 "version": "0.2.0.0",
                 "changelog": "Migrates QControl to Jellyfin 12 and .NET 10, with ABI 12.0.0.0. Preserves playback-driven protection and recovery, verified with disposable Jellyfin 12.0.0 and qBittorrent 5.2.3 runtime smoke tests.\n",
                 "targetAbi": "12.0.0.0",
