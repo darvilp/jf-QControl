@@ -136,10 +136,11 @@ public sealed class OperationalStatusService
         var releaseRemaining = releaseSeconds.HasValue
             ? Math.Max(0, releaseSeconds.Value)
             : (int?)null;
-        var canResume = resumableMarkedCount.GetValueOrDefault() > 0
-            || (recoveryRequired
-                && stopTorrentsActionEnabled
-                && connectivity != QbittorrentConnectivity.Connected);
+        var canResume = loaded.Status != ActivationJournalLoadStatus.Active
+            && (resumableMarkedCount.GetValueOrDefault() > 0
+                || (recoveryRequired
+                    && stopTorrentsActionEnabled
+                    && connectivity != QbittorrentConnectivity.Connected));
         return new OperationalStatusSnapshot(
             connectivity,
             applicationVersion,

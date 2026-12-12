@@ -581,6 +581,31 @@ test('administrator can test an explicit unauthenticated connection without cred
     assert.equal(request.body.SecretFilePath, '');
 });
 
+test('refresh disables recovery when protection starts with torrents still marked', async () => {
+    let status = operationalStatus({ MarkedTorrentCount: 1, CanResumeMarkedTorrents: true });
+    const { calls, view } = createHarness(async path => {
+        if (path === 'QControl/Configuration') {
+            return configuration({ StopTorrentsEnabled: true });
+        }
+
+        return path === 'QControl/Status' ? status : {};
+    });
+    await view.dispatch('viewshow');
+    assert.equal(view.querySelector('[data-action="resume-marked"]').disabled, false);
+
+    status = operationalStatus({ ProtectionState: 'Protecting', QualifyingSessionCount: 1, MarkedTorrentCount: 1 });
+    await view.dispatch('click', view.querySelector('[data-action="refresh-status"]'));
+
+    for (const action of ['resume-marked', 'restore-speed', 'mark-resolved']) {
+        const button = view.querySelector(`[data-action="${action}"]`);
+        assert.equal(button.disabled, true);
+        await view.dispatch('click', button);
+    }
+
+    assert.equal(view.querySelector('#qControlRecoveryDialog').open, false);
+    assert.equal(calls.some(call => call.path.includes('/Recovery/')), false);
+});
+
 test('recovery requires the native confirmation dialog before the server command', async () => {
     const { calls, view } = createHarness(async (path, method) => {
         if (path === 'QControl/Configuration' && method === 'GET') {

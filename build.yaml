@@ -1,7 +1,7 @@
 ---
 name: "QControl"
 guid: "ab18c878-1856-4853-8f21-5028a1d5a7b2"
-version: "0.2.0.0"
+version: "0.2.0.1"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
 owner: "darvilp"
@@ -14,6 +14,6 @@ artifacts:
   - "Jellyfin.Plugin.QControl.Domain.dll"
   - "Jellyfin.Plugin.QControl.dll"
 changelog: >
-  Migrates QControl to Jellyfin 12 and .NET 10, with ABI 12.0.0.0.
-  Preserves playback-driven protection and recovery, verified with disposable
-  Jellyfin 12.0.0 and qBittorrent 5.2.3 runtime smoke tests.
+  Prevents continuous polling after a restart during release grace.
+  Blocks manual recovery while QControl is protecting playback, waiting
+  for release, or restoring qBittorrent settings.

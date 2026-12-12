@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.QControl.Api;
 using Jellyfin.Plugin.QControl.Configuration;
 using Jellyfin.Plugin.QControl.Coordination;
 using Jellyfin.Plugin.QControl.Domain.Activation;
@@ -12,12 +13,89 @@ using Jellyfin.Plugin.QControl.Journal;
 using Jellyfin.Plugin.QControl.Playback;
 using Jellyfin.Plugin.QControl.QBittorrent;
 using Jellyfin.Plugin.QControl.Recovery;
+using Jellyfin.Plugin.QControl.Tests.Journal;
+using Microsoft.AspNetCore.Mvc;
 using Xunit;
 
 namespace Jellyfin.Plugin.QControl.Tests.Recovery;
 
 public sealed class RecoveryServiceTests
 {
+    private static readonly ProcessInstanceIdentity ProcessIdentity = ProcessInstanceIdentity.Create();
+
+    [Theory]
+    [InlineData(ProtectionPhase.Protecting)]
+    [InlineData(ProtectionPhase.ReleasePending)]
+    [InlineData(ProtectionPhase.Restoring)]
+    public async Task RecoveryCommandsCannotOverrideAnActivationOwnedByTheWorker(ProtectionPhase phase)
+    {
+        Func<QControlRecoveryController, Task<ActionResult<RecoveryResult>>>[] commands =
+        [
+            controller => controller.ResumeMarkedTorrentsAsync(CancellationToken.None),
+            controller => controller.RestorePreviousSpeedSettingAsync(CancellationToken.None),
+            controller => controller.MarkResolvedAsync(CancellationToken.None),
+        ];
+        var pending = JournalTestData.Create(ProcessIdentity.Value);
+        var journal = pending with
+        {
+            Phase = phase,
+            ReleaseDueAt = phase == ProtectionPhase.ReleasePending ? pending.ReleaseDueAt : null,
+        };
+
+        await Assert.AllAsync(commands, async invoke =>
+        {
+            var events = new List<string>();
+            var store = new RecordingStore(events) { Current = journal };
+            var qbit = new RecoveryQbittorrentClient(events)
+            {
+                AlternativeLimitsEnabled = true,
+                Torrents = [Torrent(journal.Torrents[0].Hash, true, journal.Configuration.MarkerTag)],
+            };
+            using var gate = new ProtectionExecutionGate();
+            var state = new RecordingStateControl();
+            var controller = new QControlRecoveryController(CreateService(store, qbit, gate, state));
+
+            var response = await invoke(controller).ConfigureAwait(true);
+
+            Assert.Equal(["journal:load"], events);
+            Assert.Same(journal, store.Current);
+            Assert.Equal(0, qbit.CallCount);
+            Assert.Equal(0, state.Invalidations);
+            var conflict = Assert.IsType<ConflictObjectResult>(response.Result);
+            Assert.Equal(RecoveryOutcome.NotAvailable, Assert.IsType<RecoveryResult>(conflict.Value).Outcome);
+        });
+    }
+
+    [Fact]
+    public async Task InterruptedReleaseAllowsExplicitRecoveryAndKeepsUnresolvedSpeedState()
+    {
+        var events = new List<string>();
+        var interrupted = JournalTestData.Create(Guid.NewGuid());
+        var store = new RecordingStore(events) { Current = interrupted };
+        var hash = interrupted.Torrents[0].Hash;
+        var qbit = new RecoveryQbittorrentClient(events)
+        {
+            AlternativeLimitsEnabled = true,
+            Torrents = [Torrent(hash, true, interrupted.Configuration.MarkerTag)],
+        };
+        using var gate = new ProtectionExecutionGate();
+        var service = CreateService(store, qbit, gate, new RecordingStateControl());
+
+        var resumed = await service.ResumeMarkedTorrentsAsync(CancellationToken.None);
+
+        Assert.Equal(RecoveryOutcome.Completed, resumed.Outcome);
+        Assert.Equal([hash], Assert.Single(qbit.StartCalls));
+        Assert.Equal([hash], Assert.Single(qbit.RemoveTagCalls));
+        Assert.Equal(interrupted.AlternativeLimits, store.Current?.AlternativeLimits);
+        Assert.True(qbit.AlternativeLimitsEnabled);
+
+        var restored = await service.RestorePreviousSpeedSettingAsync(CancellationToken.None);
+
+        Assert.Equal(RecoveryOutcome.Completed, restored.Outcome);
+        Assert.False(qbit.AlternativeLimitsEnabled);
+        Assert.Null(store.Current);
+    }
+
     [Fact]
     public async Task ResumeMarkedWithoutJournalPersistsIntentAndHonorsAnyExclusionTag()
     {
@@ -200,7 +278,7 @@ public sealed class RecoveryServiceTests
     {
         return new RecoveryService(
             store,
-            new ProcessInstanceIdentity(Guid.NewGuid()),
+            ProcessIdentity,
             new StaticPersistence(CurrentConfiguration()),
             new StaticClientFactory(qbit),
             gate,
@@ -272,6 +350,14 @@ public sealed class RecoveryServiceTests
             CancellationToken cancellationToken)
         {
             events.Add("journal:load");
+            if (Current?.ProcessInstanceId == currentProcessInstanceId)
+            {
+                return ValueTask.FromResult(new ActivationJournalLoadResult(
+                    ActivationJournalLoadStatus.Active,
+                    ActivationJournalAuthority.Full,
+                    Current));
+            }
+
             return ValueTask.FromResult(Current is null
                 ? new ActivationJournalLoadResult(
                     ActivationJournalLoadStatus.Missing,

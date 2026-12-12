@@ -19,6 +19,32 @@ namespace Jellyfin.Plugin.QControl.Tests.Status;
 public sealed class OperationalStatusServiceTests
 {
     [Fact]
+    public async Task ActiveProtectionReportsMarkedTorrentsWithoutOfferingRecovery()
+    {
+        var journal = Journal(revision: 7);
+        var qbit = new StatusQbittorrentClient
+        {
+            AlternativeLimitsEnabled = true,
+            Torrents = [Torrent("marked", stopped: true, amountLeft: 0, "jfStopped")],
+        };
+        var service = new OperationalStatusService(
+            new StaticSessionSource([new PlaybackSessionSnapshot("paused", true, true)]),
+            new StaticJournalStore(journal),
+            new ProcessInstanceIdentity(journal.ProcessInstanceId),
+            new StaticPersistence(Configuration(revision: 7)),
+            new StaticClientFactory(qbit),
+            new StaticTimeProvider(new DateTimeOffset(2026, 8, 14, 12, 0, 0, TimeSpan.Zero)));
+
+        var status = await service.GetAsync(CancellationToken.None);
+
+        Assert.Equal(OperationalProtectionState.Protecting, status.ProtectionState);
+        Assert.Equal(1, status.StoppedMarkedTorrentCount);
+        Assert.False(status.CanResumeMarkedTorrents);
+        Assert.False(status.CanRestorePreviousSpeedSetting);
+        Assert.False(status.CanMarkResolved);
+    }
+
+    [Fact]
     public async Task InterruptedStatusReportsCountsAndPlaybackWithoutDisplayData()
     {
         var configuration = Configuration(revision: 8);
@@ -235,9 +261,10 @@ public sealed class OperationalStatusServiceTests
             Guid currentProcessInstanceId,
             CancellationToken cancellationToken)
         {
+            var active = journal.ProcessInstanceId == currentProcessInstanceId;
             return ValueTask.FromResult(new ActivationJournalLoadResult(
-                ActivationJournalLoadStatus.Interrupted,
-                ActivationJournalAuthority.ProtectOnly,
+                active ? ActivationJournalLoadStatus.Active : ActivationJournalLoadStatus.Interrupted,
+                active ? ActivationJournalAuthority.Full : ActivationJournalAuthority.ProtectOnly,
                 journal));
         }
 

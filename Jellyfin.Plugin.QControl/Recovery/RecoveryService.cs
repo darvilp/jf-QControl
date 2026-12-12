@@ -106,6 +106,11 @@ public sealed class RecoveryService
             var loaded = await _journalStore
                 .LoadAsync(_processIdentity.Value, cancellationToken)
                 .ConfigureAwait(false);
+            if (loaded.Status == ActivationJournalLoadStatus.Active)
+            {
+                return new RecoveryResult(RecoveryOutcome.NotAvailable);
+            }
+
             var document = loaded.Document;
             if (document is null)
             {
@@ -191,6 +196,11 @@ public sealed class RecoveryService
             var loaded = await _journalStore
                 .LoadAsync(_processIdentity.Value, cancellationToken)
                 .ConfigureAwait(false);
+            if (loaded.Status == ActivationJournalLoadStatus.Active)
+            {
+                return new RecoveryResult(RecoveryOutcome.NotAvailable);
+            }
+
             var document = loaded.Document;
             if (document?.AlternativeLimits.InitialEnabled is null)
             {
@@ -261,9 +271,14 @@ public sealed class RecoveryService
     {
         try
         {
-            _ = await _journalStore
+            var loaded = await _journalStore
                 .LoadAsync(_processIdentity.Value, cancellationToken)
                 .ConfigureAwait(false);
+            if (loaded.Status == ActivationJournalLoadStatus.Active)
+            {
+                return new RecoveryResult(RecoveryOutcome.NotAvailable);
+            }
+
             await _journalStore.DeleteAsync(cancellationToken).ConfigureAwait(false);
             return Finish(new RecoveryResult(RecoveryOutcome.Completed));
         }

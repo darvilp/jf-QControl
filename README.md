@@ -21,7 +21,7 @@ This branch targets Jellyfin packages `12.0.0`, ABI `12.0.0.0`, and .NET 10.
 Cloud installation and API-driven protection smoke tests passed. See the
 [migration evidence and remaining checklist](docs/compatibility/jellyfin-12.md).
 
-## Install the published 10.11 alpha
+## Install the QControl alpha
 
 In **Dashboard > Plugins > Repositories**, add a repository named `QControl`
 with this URL:
@@ -31,10 +31,10 @@ https://raw.githubusercontent.com/darvilp/jf-QControl/manifest/manifest.json
 ```
 
 Save the repository, open **Catalog**, install QControl, and restart Jellyfin.
-The current alpha targets Jellyfin `10.11.11`; review the
-[release and installation notes](docs/RELEASE.md) before enabling actions.
-Alpha upgrades may require removing prior configuration and recovery state;
-forward-compatible upgrades begin with the first non-alpha release.
+Use [0.2.0.1](docs/releases/v0.2.0.1-alpha.md) on Jellyfin 12 or `0.1.0.1`
+on Jellyfin 10.11.11. Before upgrading, back up your configuration and resolve
+any pending recovery. Alpha upgrades may require a clean configuration. See
+the [release and installation notes](docs/RELEASE.md).
 
 ## V1 direction
 

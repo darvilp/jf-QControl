@@ -57,14 +57,19 @@ public sealed class ProtectionCoordinatorWorkerTests
         await worker.StopAsync(CancellationToken.None);
     }
 
-    [Fact]
-    public async Task ReleasePendingSchedulesExactDeadlineBeforePeriodicInterval()
+    [Theory]
+    [InlineData(7, 7)]
+    [InlineData(0, 0)]
+    [InlineData(-1, 0)]
+    public async Task ReleasePendingSchedulesExactDeadlineBeforePeriodicInterval(
+        int secondsUntilRelease,
+        int expectedDelaySeconds)
     {
         var now = Utc(12, 0, 0);
         var coordinator = new ControllableCoordinator(new ProtectionCoordinatorSnapshot(
             ProtectionPhase.ReleasePending,
             ["session-a"],
-            now.AddSeconds(7),
+            now.AddSeconds(secondsUntilRelease),
             false));
         var delay = new ControllableDelay();
         using var worker = CreateWorker(
@@ -76,9 +81,35 @@ public sealed class ProtectionCoordinatorWorkerTests
         await coordinator.WaitForCallsAsync(1);
         var deadlineDelay = await delay.NextAsync();
 
-        Assert.Equal(TimeSpan.FromSeconds(7), deadlineDelay.Duration);
+        Assert.Equal(TimeSpan.FromSeconds(expectedDelaySeconds), deadlineDelay.Duration);
 
         await worker.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RestartDuringReleaseGraceKeepsPollingPeriodicallyAfterTheOldDeadline()
+    {
+        var clock = new ManualTimeProvider(Utc(12, 0, 0));
+        var coordinator = new ControllableCoordinator(new ProtectionCoordinatorSnapshot(
+            ProtectionPhase.ReleasePending,
+            ["session-a"],
+            clock.GetUtcNow().AddSeconds(7),
+            recoveryRequired: true));
+        var delay = new ControllableDelay();
+        using var worker = CreateWorker(coordinator, delay, clock);
+
+        await worker.StartAsync(CancellationToken.None);
+        var first = await delay.NextAsync();
+        clock.Advance(first.Duration);
+        first.Complete();
+        var second = await delay.NextAsync();
+        clock.Advance(second.Duration);
+        second.Complete();
+        var third = await delay.NextAsync();
+        await worker.StopAsync(CancellationToken.None);
+
+        var interval = TimeSpan.FromSeconds(15);
+        Assert.Equal([interval, interval, interval], new[] { first.Duration, second.Duration, third.Duration });
     }
 
     [Fact]
@@ -227,5 +258,7 @@ public sealed class ProtectionCoordinatorWorkerTests
     private sealed class ManualTimeProvider(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
+
+        public void Advance(TimeSpan amount) => now += amount;
     }
 }
